@@ -1,0 +1,358 @@
+
+import random
+import copy
+
+GOLD_REWARD = 250.0
+PIT_REWARD = -150.0
+DISCOUNT_FACTOR = 0.8
+EXPLORE_PROB = 0.2 # for Q-learning
+LEARNING_RATE = 0.01
+ITERATIONS = 20000
+MAX_MOVES = 1000
+ACTIONS = 4
+UP = 0
+RIGHT = 1
+DOWN = 2
+LEFT = 3
+MOVES = ['U', 'R', 'D', 'L']
+
+# Fixed random number generator seed for result reproducibility --
+# don't use a random number generator besides this to match sol
+random.seed(340)
+
+class Problem:
+    """Represents the physical space, transition probabilities, reward locations, and approach
+
+    ...in short, the info in the problem string
+
+    Attributes:
+        move_probs (List[float]):  probabilities of going 1,2,3 spaces
+        map (List[List(string)]]:  "-" (safe, empty space), "G" (gold), "P" (pit)
+
+    String format consumed looks like
+    0.7 0.2 0.1   [probability of going 1, 2, 3 spaces]
+    - - - - - - P - - - -   [space-delimited map rows]
+    - - G - - - - - P - -   [G is gold, P is pit]
+
+    You can assume the maps are rectangular, although this isn't enforced
+    by this constructor.
+    """
+
+    def __init__(self, probstring):
+        """ Consume string formatted as above"""
+        self.map = []
+        for i, line in enumerate(probstring.splitlines()):
+            if i == 0:
+                self.move_probs = [float(s) for s in line.split()]
+            else:
+                self.map.append(line.split())
+
+    def solve(self, iterations, use_q):
+        """ Wrapper for MDP and Q solvers.
+
+        Args:
+            iterations (int):  Number of iterations (but these work differently for the two solvers)
+            use_q (bool):  False means use MDP value iteration, true means use Q-learning
+        Returns:
+            A Policy, in either case (what to do in each square; see class below)
+        """
+
+        if use_q:
+            return q_solve(self, iterations)
+        return mdp_solve(self, iterations)
+
+class Policy:
+    """ Abstraction on the best action to perform in each state.
+
+    This is a string list-of-lists map similar to the problem input, but a character gives the best
+    action to take in each non-reward square (see MOVES constant at top of file).
+    """
+
+    def __init__(self, problem):
+        """Args:
+
+        problem (Problem):  The MDP problem this is a policy for
+        """
+        self.best_actions = copy.deepcopy(problem.map)
+
+    def __str__(self):
+        """Join the characters in the policy into one big space-separated, multline string"""
+        return '\n{}\n'.format('\n'.join([' '.join(row) for row in self.best_actions]))
+
+def roll_steps(move_probs, row, col, move, rows, cols):
+    """Calculates the new coordinates that result from a move.
+
+    Includes the "roll of the dice" for transition probabilities and checking arena boundaries.
+
+    Helper for try_policy and q_solve - probably useful in your Q-learning implementation.
+
+    Args:
+        move_probs (List[float]):  Transition probabilities for the ice (from problem)
+        row, col (int, int):  location of agent before moving
+        move (string):  The direction of move as a MOVES character (not an int constant!)
+        rows, cols (int, int):  number of rows and columns in the map
+
+    Returns:
+        new_row, new_col (int, int):  The new row and column after moving
+    """
+    displacement = 1
+    total_prob = 0
+    move_sample = random.random()
+    for p, prob in enumerate(move_probs):
+        total_prob += prob
+        if move_sample <= total_prob:
+            displacement = p+1
+            break
+    # Handle "slipping" into edge of map
+    new_row = row
+    new_col = col
+    if not isinstance(move, str):
+        print("Warning: roll_steps wants str for move, got a different type")
+    if move == "U":
+        new_row -= displacement
+        if new_row < 0:
+            new_row = 0
+    elif move == "R":
+        new_col += displacement
+        if new_col >= cols:
+            new_col = cols-1
+    elif move == "D":
+        new_row += displacement
+        if new_row >= rows:
+            new_row = rows-1
+    elif move == "L":
+        new_col -= displacement
+        if new_col < 0:
+            new_col = 0
+    return new_row, new_col
+
+
+def try_policy(policy, problem, iterations):
+    """Returns average utility per move of the policy.
+
+    Average utility is as measured by "iterations" random drops of an agent onto empty
+    spaces, running until gold, pit, or time limit MAX_MOVES is reached.
+
+    Doesn't necessarily play a role in your code, but you can try policies this
+    way
+
+    Args:
+        policy (Policy):  the policy the agent is following
+        problem (Problem):  the environment description
+        iterations (int):  the number of random trials to run
+    """
+    total_utility = 0
+    total_moves = 0
+    for _ in range(iterations):
+        # Resample until we have an empty starting square
+        while True:
+            row = random.randrange(0, len(problem.map))
+            col = random.randrange(0, len(problem.map[0]))
+            if problem.map[row][col] == "-":
+                break
+        for moves in range(MAX_MOVES):
+            total_moves += 1
+            policy_rec = policy.best_actions[row][col]
+            # Take the move - roll to see how far we go, bump into map edges as necessary
+            row, col = roll_steps(problem.move_probs, row, col, policy_rec, \
+                                  len(problem.map), len(problem.map[0]))
+            if problem.map[row][col] == "G":
+                total_utility += GOLD_REWARD
+                break
+            if problem.map[row][col] == "P":
+                total_utility += PIT_REWARD
+                break
+    return total_utility / total_moves
+
+def mdp_solve(problem, iterations):
+    """ Perform value iteration for the given number of iterations on the MDP problem.
+
+    Here, the squares with rewards can be initialized to the reward values, since value iteration
+    assumes complete knowledge of the environment and its rewards.
+
+    Args:
+        problem (Problem):  description of the environment
+        iterations (int):  number of complete passes over the utilities
+    Returns:
+        a Policy (though you may design this to return utilities as a second return value)
+    """
+    # TODO calculate the policy
+    rows = len(problem.map)
+    cols = len(problem.map[0])
+
+    # Initialize utilities: reward squares get their reward, empty squares get 0
+    utilities = []
+    for r in range(rows):
+        row_utils = []
+        for c in range(cols):
+            if problem.map[r][c] == "G":
+                row_utils.append(GOLD_REWARD)
+            elif problem.map[r][c] == "P":
+                row_utils.append(PIT_REWARD)
+            else:
+                row_utils.append(0.0)
+        utilities.append(row_utils)
+
+    policy = Policy(problem)
+
+    for _ in range(iterations):
+        # Create a fresh copy to avoid in-place update bias
+        new_utilities = copy.deepcopy(utilities)
+
+        for r in range(rows):
+            for c in range(cols):
+                # Skip reward squares - they keep their initial reward, no future utility
+                if problem.map[r][c] != "-":
+                    continue
+
+                best_action = None
+                best_value = float("-inf")
+
+                for action_idx, action_char in enumerate(MOVES):
+                    # Compute expected utility of taking this action from (r, c)
+                    expected_utility = 0.0
+                    for step, prob in enumerate(problem.move_probs):
+                        # Compute landing square for each possible slide distance
+                        displacement = step + 1
+                        nr, nc = r, c
+                        if action_char == "U":
+                            nr = max(0, r - displacement)
+                        elif action_char == "R":
+                            nc = min(cols - 1, c + displacement)
+                        elif action_char == "D":
+                            nr = min(rows - 1, r + displacement)
+                        elif action_char == "L":
+                            nc = max(0, c - displacement)
+                        expected_utility += prob * utilities[nr][nc]
+
+                    # Bellman equation: immediate reward (0 for empty) + discounted expected utility
+                    value = DISCOUNT_FACTOR * expected_utility
+
+                    if value > best_value:
+                        best_value = value
+                        best_action = action_char
+
+                new_utilities[r][c] = best_value
+                policy.best_actions[r][c] = best_action
+
+        utilities = new_utilities
+    return policy
+
+def q_solve(problem, iterations):
+    """q_solve:  Use Q-learning to find a good policy on an MDP problem.
+
+    Each iteration corresponds to a random drop of the agent onto the map, followed by moving
+    the agent until a reward is reached or MAX_MOVES moves have been made.  When an agent
+    is sitting on a reward, update the utility of each move from the space to the reward value
+    and end the iteration.  (For simplicity, the agent also does this if just dropped there.)
+    The agent does not "know" reward locations in its Q-values before encountering the space
+    and "discovering" the reward.
+
+    Note that texts differ on when to pay attention to this reward - this code follows the
+    convention of scoring rewards of the space you are moving *from*, plus discounted best q-value
+    of where you landed.
+
+    Assume epsilon-greedy exploration.  Leave reward letters as-is in the policy,
+    to make it more readable.
+
+    Args:
+        problem (Problem):  The environment
+        iterations (int):  The number of runs from random start to reward encounter
+    Returns:
+        A Policy for the map
+    """
+    # TODO
+    rows = len(problem.map)
+    cols = len(problem.map[0])
+
+    # Build reward map
+    rewards = []
+    for r in range(rows):
+        row_rewards = []
+        for c in range(cols):
+            if problem.map[r][c] == "G":
+                row_rewards.append(GOLD_REWARD)
+            elif problem.map[r][c] == "P":
+                row_rewards.append(PIT_REWARD)
+            else:
+                row_rewards.append(0.0)
+        rewards.append(row_rewards)
+
+    # Q-values: [row][col][action] initialized to 0
+    q_values = [[[0.0] * ACTIONS for _ in range(cols)] for _ in range(rows)]
+
+    # Track which reward squares have been "discovered"
+    discovered = [[False] * cols for _ in range(rows)]
+
+    for _ in range(iterations):
+        # Drop agent on a random square (can be any square, including reward)
+        row = random.randrange(0, rows)
+        col = random.randrange(0, cols)
+
+        # If dropped on a reward square, discover it and end trial
+        if problem.map[row][col] != "-":
+            if not discovered[row][col]:
+                for a in range(ACTIONS):
+                    q_values[row][col][a] = rewards[row][col]
+                discovered[row][col] = True
+            continue
+
+        for _ in range(MAX_MOVES):
+            # Epsilon-greedy action selection
+            if random.random() < EXPLORE_PROB:
+                action_idx = random.randrange(ACTIONS)
+            else:
+                best_q = max(q_values[row][col])
+                # Pick among actions tied for best
+                best_actions = [a for a in range(ACTIONS) if q_values[row][col][a] == best_q]
+                action_idx = random.choice(best_actions)
+
+            action_char = MOVES[action_idx]
+            new_row, new_col = roll_steps(problem.move_probs, row, col, action_char, rows, cols)
+
+            # Update Q-value for (row, col, action_idx)
+            q_values[row][col][action_idx] = new_q(rewards, q_values, row, col, new_row, new_col, action_idx)
+
+            row, col = new_row, new_col
+
+            # If we landed on a reward square, discover it and end trial
+            if problem.map[row][col] != "-":
+                if not discovered[row][col]:
+                    for a in range(ACTIONS):
+                        q_values[row][col][a] = rewards[row][col]
+                    discovered[row][col] = True
+                break
+
+    # Build policy from Q-values
+    policy = Policy(problem)
+    for r in range(rows):
+        for c in range(cols):
+            if problem.map[r][c] == "-":
+                best_q = max(q_values[r][c])
+                best_action_idx = q_values[r][c].index(best_q)
+                policy.best_actions[r][c] = MOVES[best_action_idx]
+    return policy
+
+def new_q(rewards, utilities, r, c, new_r, new_c, movenum):
+    """ Q-learning function.  Returns the new Q-value for space (r,c).
+    It's recommended you code and test this before doing the overall Q-learning.
+
+    Should use the LEARNING_RATE and DISCOUNT_FACTOR.
+
+    Args:
+        rewards (List[List[float]]):  Reward amounts built into the problem map (indexed [r][c])
+        utilities (List[List[List[float]]]):  The Q-values for each action from each space.
+                                              (Indexed as [row][col][move])
+        r, c (int, int):  Row and column of our location before move
+        new_r, new_c (int, int):  Row and column of our location after move
+        movenum (int):  Integer index into the Q-values, corresponding to constants UP etc
+    Returns:
+        float - the new Q-value for the space we moved from
+    """
+    # TODO
+    current_q = utilities[r][c][movenum]
+    reward_at_from = rewards[r][c]
+    best_future_q = max(utilities[new_r][new_c])
+    updated_q = current_q + LEARNING_RATE * (reward_at_from + DISCOUNT_FACTOR * best_future_q - current_q)
+    return updated_q
+    return new_q
