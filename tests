@@ -1,0 +1,33 @@
+deterministic_test = """1.0
+- - P - -
+- - G P -
+- - P - -
+- - - - -"""
+
+very_slippy_test = """0.2 0.7 0.1
+- - P - -
+- - G P -
+- - P - -
+- - - - -"""
+
+# MDP value iteration tests
+print(Problem(deterministic_test).solve(ITERATIONS, False))
+print(Problem(sampleMDP).solve(ITERATIONS, False))
+print(Problem(very_slippy_test).solve(ITERATIONS, False))
+print(Problem(big_test).solve(ITERATIONS, False))
+
+
+# Q-learning tests
+# Set seed every time for consistent executions;
+# comment out to get different random runs
+random.seed(340)
+print(Problem(deterministic_test).solve(ITERATIONS, True))
+
+random.seed(340)
+print(Problem(sampleMDP).solve(ITERATIONS, True))
+
+random.seed(340)
+print(Problem(very_slippy_test).solve(ITERATIONS, True))
+
+random.seed(340)
+print(Problem(big_test).solve(ITERATIONS, True))
