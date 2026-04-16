@@ -16,8 +16,6 @@ DOWN = 2
 LEFT = 3
 MOVES = ['U', 'R', 'D', 'L']
 
-# Fixed random number generator seed for result reproducibility --
-# don't use a random number generator besides this to match sol
 random.seed(340)
 
 class Problem:
@@ -103,7 +101,6 @@ def roll_steps(move_probs, row, col, move, rows, cols):
         if move_sample <= total_prob:
             displacement = p+1
             break
-    # Handle "slipping" into edge of map
     new_row = row
     new_col = col
     if not isinstance(move, str):
@@ -144,7 +141,6 @@ def try_policy(policy, problem, iterations):
     total_utility = 0
     total_moves = 0
     for _ in range(iterations):
-        # Resample until we have an empty starting square
         while True:
             row = random.randrange(0, len(problem.map))
             col = random.randrange(0, len(problem.map[0]))
@@ -176,7 +172,6 @@ def mdp_solve(problem, iterations):
     Returns:
         a Policy (though you may design this to return utilities as a second return value)
     """
-    # TODO calculate the policy
     rows = len(problem.map)
     cols = len(problem.map[0])
 
@@ -196,7 +191,6 @@ def mdp_solve(problem, iterations):
     policy = Policy(problem)
 
     for _ in range(iterations):
-        # Create a fresh copy to avoid in-place update bias
         new_utilities = copy.deepcopy(utilities)
 
         for r in range(rows):
@@ -209,10 +203,8 @@ def mdp_solve(problem, iterations):
                 best_value = float("-inf")
 
                 for action_idx, action_char in enumerate(MOVES):
-                    # Compute expected utility of taking this action from (r, c)
                     expected_utility = 0.0
                     for step, prob in enumerate(problem.move_probs):
-                        # Compute landing square for each possible slide distance
                         displacement = step + 1
                         nr, nc = r, c
                         if action_char == "U":
@@ -261,11 +253,9 @@ def q_solve(problem, iterations):
     Returns:
         A Policy for the map
     """
-    # TODO
     rows = len(problem.map)
     cols = len(problem.map[0])
 
-    # Build reward map
     rewards = []
     for r in range(rows):
         row_rewards = []
